@@ -3,6 +3,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
+import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -1656,17 +1657,23 @@ Item {
       anchors.fill: parent
       visible: root.wheelActive
       opacity: root.wheelIntro
-      Canvas {
+      // A GPU-drawn radial fog. A fullscreen Canvas repainted in software on
+      // every open, delaying the first frame.
+      Shape {
+        id: fogShape
         anchors.fill: parent
-        onPaint: {
-          var ctx = getContext("2d")
-          ctx.clearRect(0, 0, width, height)
-          var fogX = root.mirroredBindings ? width * 0.73 : width * 0.27
-          var fog = ctx.createRadialGradient(fogX, height * 0.49, width * 0.08, fogX, height * 0.49, width * 0.9)
-          fog.addColorStop(0, "rgba(4, 10, 14, 0.68)")
-          fog.addColorStop(1, "rgba(4, 10, 14, 0.06)")
-          ctx.fillStyle = fog
-          ctx.fillRect(0, 0, width, height)
+        preferredRendererType: Shape.CurveRenderer
+        readonly property real fogX: root.mirroredBindings ? width * 0.73 : width * 0.27
+        ShapePath {
+          strokeWidth: -1
+          strokeColor: "transparent"
+          fillGradient: RadialGradient {
+            centerX: fogShape.fogX; centerY: fogShape.height * 0.49; centerRadius: fogShape.width * 0.9
+            focalX: fogShape.fogX; focalY: fogShape.height * 0.49; focalRadius: fogShape.width * 0.08
+            GradientStop { position: 0; color: Qt.rgba(4 / 255, 10 / 255, 14 / 255, 0.68) }
+            GradientStop { position: 1; color: Qt.rgba(4 / 255, 10 / 255, 14 / 255, 0.06) }
+          }
+          PathRectangle { x: 0; y: 0; width: fogShape.width; height: fogShape.height }
         }
       }
       Rectangle { width: parent.width; height: 1; y: parent.height * 0.13; color: root.border; opacity: 0.3 }
@@ -1984,6 +1991,20 @@ Item {
                  visible: row.hudRow
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
+                // Canvas shadowBlur is rasterized in software on every paint and
+                // made opening the wheel ~300 ms slower. Approximate the same
+                // neon halo with a few wide, faint strokes, then the crisp line.
+                function glow(ctx, blur, lineWidth, alpha, strokeFn) {
+                  var passes = [[1.0, 0.05], [0.6, 0.09], [0.3, 0.15]]
+                  for (var i = 0; i < passes.length; i++) {
+                    ctx.lineWidth = lineWidth + blur * passes[i][0]
+                    ctx.globalAlpha = alpha * passes[i][1]
+                    strokeFn()
+                  }
+                  ctx.lineWidth = lineWidth
+                  ctx.globalAlpha = alpha
+                  strokeFn()
+                }
                 onPaint: {
                   var ctx = getContext("2d")
                   ctx.clearRect(0, 0, width, height)
@@ -1997,11 +2018,9 @@ Item {
                    ctx.fillRect(badgeX, badgeY, badge, badge)
                    ctx.save()
                    ctx.strokeStyle = row.hasCursor ? String(root.selectedBorder) : String(root.selectedText)
-                   ctx.shadowColor = ctx.strokeStyle
-                   ctx.shadowBlur = row.hasCursor ? 12 : 7
-                    ctx.globalAlpha = row.hasCursor ? 1 : 0.96
-                     ctx.lineWidth = row.hasCursor ? 1.6 : 1.1
+                   glow(ctx, row.hasCursor ? 12 : 7, row.hasCursor ? 1.6 : 1.1, row.hasCursor ? 1 : 0.96, function() {
                      ctx.strokeRect(badgeX + 2, badgeY + 2, badge - 4, badge - 4)
+                   })
                      // Just enough extra weight to suggest direction without
                      // making either corner look like a solid bracket.
                      var heavy = row.hasCursor ? 2.4 : 1.9
@@ -2035,11 +2054,7 @@ Item {
                   ctx.fill()
                    ctx.save()
                    ctx.strokeStyle = row.hasCursor ? String(root.selectedBorder) : String(root.selectedText)
-                   ctx.shadowColor = ctx.strokeStyle
-                   ctx.shadowBlur = row.hasCursor ? 14 : 8
-                   ctx.lineWidth = row.hasCursor ? 2 : 1.2
-                    ctx.globalAlpha = row.hasCursor ? 1 : 0.96
-                   ctx.stroke()
+                   glow(ctx, row.hasCursor ? 14 : 8, row.hasCursor ? 2 : 1.2, row.hasCursor ? 1 : 0.96, function() { ctx.stroke() })
                    ctx.restore()
                    if (row.hasCursor) {
                     ctx.fillStyle = String(root.selectedBorder)
