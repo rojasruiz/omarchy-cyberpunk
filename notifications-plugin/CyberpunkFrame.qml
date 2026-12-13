@@ -15,6 +15,20 @@ Canvas {
   onAccentChanged: requestPaint()
   onWidthChanged: requestPaint()
   onHeightChanged: requestPaint()
+  // Canvas shadowBlur is rasterized in software, and this frame repaints on
+  // every reveal/blink animation frame. Approximate the neon halo with a few
+  // wide, faint strokes, then draw the crisp line at the current alpha.
+  function glow(ctx, blur, lineWidth, strokeFn) {
+    var alpha = ctx.globalAlpha
+    var passes = [[1.0, 0.05], [0.6, 0.09], [0.3, 0.15]]
+    for (var i = 0; i < passes.length; i++) {
+      ctx.lineWidth = lineWidth + blur * passes[i][0]
+      ctx.globalAlpha = alpha * passes[i][1]
+      strokeFn()
+    }
+    ctx.lineWidth = lineWidth
+    ctx.globalAlpha = alpha
+  }
   onPaint: {
     var ctx = getContext("2d")
     ctx.clearRect(0, 0, width, height)
@@ -36,16 +50,12 @@ Canvas {
     ctx.fillStyle = "rgba(24, 8, 12, 0.95)"
     ctx.fill()
     ctx.strokeStyle = String(accent)
-    ctx.shadowColor = String(accent)
-    ctx.shadowBlur = 8
-    ctx.lineWidth = 1.6
+    glow(ctx, 8, 1.6, function() { ctx.stroke() })
     ctx.stroke()
     ctx.restore()
     ctx.globalAlpha = symbolOpacity
     ctx.fillStyle = String(accent)
     ctx.strokeStyle = String(accent)
-    ctx.shadowColor = String(accent)
-    ctx.shadowBlur = 8
     ctx.lineWidth = 1.6
     // One silhouette: the shorter outer shoulder touches the full-height
     // edge, without a transparent seam or overlapping alpha during a blink.
@@ -62,6 +72,7 @@ Canvas {
     ctx.lineTo(left - edge * 2, shoulderTop)
     ctx.lineTo(left - edge, shoulderTop)
     ctx.closePath()
+    glow(ctx, 8, 0, function() { ctx.stroke() })
     ctx.fill()
     // Back cards retain their panel/stepped edge, not another warning icon.
     if (!showWarning) return
@@ -72,8 +83,8 @@ Canvas {
     ctx.lineTo(Style.space(27) + radius, mid + radius)
     ctx.lineTo(Style.space(27) - radius, mid + radius)
     ctx.closePath()
+    glow(ctx, 8, 1.6, function() { ctx.stroke() })
     ctx.stroke()
-    ctx.shadowBlur = 0
     ctx.font = "bold " + Style.space(23) + "px monospace"
     ctx.textAlign = "center"
     ctx.textBaseline = "middle"
